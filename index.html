@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no">
+  <title>俺の3Dドライブナビ (GPS版)</title>
+  
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.113/Build/Cesium/Cesium.js"></script>
+  <link href="https://cesium.com/downloads/cesiumjs/releases/1.113/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+  
+  <style>
+    /* 画面いっぱいに地図を表示 */
+    body { margin: 0; padding: 0; overflow: hidden; background-color: #000; }
+    #cesiumContainer { width: 100%; height: 100vh; }
+    
+    /* 速度などの表示パネル */
+    #ui {
+      position: absolute; top: 10px; left: 10px; z-index: 99;
+      background: rgba(0,0,0,0.7); color: white; padding: 15px; border-radius: 8px;
+      font-family: sans-serif; pointer-events: none;
+      font-size: 16px; font-weight: bold;
+    }
+    
+    /* エラーメッセージ用 */
+    #status { font-size: 12px; color: #ffcccc; margin-top: 5px; }
+  </style>
+</head>
+<body>
+
+  <div id="ui">
+    <div>SPD: <span id="speed" style="font-size: 24px; color: yellow;">0</span> km/h</div>
+    <div id="status">GPS待機中...</div>
+  </div>
+
+  <div id="cesiumContainer"></div>
+
+  <script>
+    // ▼▼▼▼▼ ここにあなたのトークンを貼り付けてください！ ▼▼▼▼▼
+    Cesium.Ion.defaultAccessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiI2MmI3NGFjZi05YjJlLTRiNWItYTY0YS0yODE5YWM5NzBhNDgiLCJpZCI6Mzc0NzA1LCJpYXQiOjE3Njc0OTg2Mjd9.9dQU5UDmilJfh0Up8oq6O8UXrTxs-7G1PylivsvXUUY'; 
+    // ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
+
+    async function startApp() {
+      // 1. ビューアーの作成（軽量化のため余計なボタンは全消し）
+      const viewer = new Cesium.Viewer('cesiumContainer', {
+        terrainProvider: await Cesium.createWorldTerrainAsync(),
+        baseLayerPicker: false, geocoder: false, homeButton: false,
+        sceneModePicker: false, navigationHelpButton: false,
+        animation: false, timeline: false, fullscreenButton: false,
+        infoBox: false, selectionIndicator: false
+      });
+
+      // 2. Googleのリアルな3D都市データを読み込み
+      try {
+        const tileset = await Cesium.createGooglePhotorealistic3DTileset();
+        viewer.scene.primitives.add(tileset);
+      } catch (e) {
+        console.log("3Dデータの読み込み失敗: " + e);
+      }
+
+      // スマホのタッチ操作でカメラが変な挙動をしないように調整
+      viewer.scene.screenSpaceCameraController.enableCollisionDetection = false;
+
+      // --- GPS追跡機能 ---
+
+      // ブラウザがGPSに対応しているか？
+      if ("geolocation" in navigator) {
+        
+        const statusDiv = document.getElementById('status');
+        
+        // 位置情報が更新されるたびに呼ばれる
+        navigator.geolocation.watchPosition(
+          (position) => {
+            // データの取得
+            const lat = position.coords.latitude;
+            const lon = position.coords.longitude;
+            const speed = position.coords.speed;   // m/s
+            let heading = position.coords.heading; // 0~360度
+
+            // 速度計算 (m/s → km/h)
+            const kmh = speed ? Math.floor(speed * 3.6) : 0;
+            document.getElementById('speed').innerText = kmh;
+            statusDiv.innerText = "追跡中 (精度: " + Math.floor(position.coords.accuracy) + "m)";
+
+            // 方角がない場合（止まっている時など）は北(0)か前の値を維持
+            if (!heading && heading !== 0) heading = 0;
+
+            // カメラを現在地へ移動
+            viewer.camera.setView({
+              destination: Cesium.Cartesian3.fromDegrees(lon, lat, 100), // 高さ100m
+              orientation: {
+                heading: Cesium.Math.toRadians(heading), // スマホの向いている方角
+                pitch: Cesium.Math.toRadians(-30),       // ちょっと見下ろす(-90で真下)
+                roll: 0.0
+              }
+            });
+          },
+          (error) => {
+            // エラー処理
+            let msg = "GPSエラー: ";
+            switch(error.code) {
+              case 1: msg += "許可されませんでした"; break;
+              case 2: msg += "電波が届きません"; break;
+              case 3: msg += "タイムアウト"; break;
+              default: msg += error.message; break;
+            }
+            statusDiv.innerText = msg;
+            alert(msg);
+          },
+          {
+            enableHighAccuracy: true, // 本気モード（高精度）
+            maximumAge: 0,            // 常に最新データを要求
+            timeout: 10000            // 10秒待つ
+          }
+        );
+      } else {
+        alert("この端末はGPSに対応していません");
+      }
+    }
+
+    startApp();
+  </script>
+</body>
+</html>
