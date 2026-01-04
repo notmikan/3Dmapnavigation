@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no">
-  <title>俺の3Dドライブナビ (GPS版)</title>
+  <title>俺の3Dドライブナビ (後方視点)</title>
   
   <script src="https://cesium.com/downloads/cesiumjs/releases/1.113/Build/Cesium/Cesium.js"></script>
   <link href="https://cesium.com/downloads/cesiumjs/releases/1.113/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
@@ -36,7 +36,7 @@
 
   <script>
     // ▼▼▼▼▼ ここにあなたのトークンを貼り付けてください！ ▼▼▼▼▼
-    Cesium.Ion.defaultAccessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiI2MmI3NGFjZi05YjJlLTRiNWItYTY0YS0yODE5YWM5NzBhNDgiLCJpZCI6Mzc0NzA1LCJpYXQiOjE3Njc0OTg2Mjd9.9dQU5UDmilJfh0Up8oq6O8UXrTxs-7G1PylivsvXUUY'; 
+    Cesium.Ion.defaultAccessToken = 'ここにあなたのCesiumアクセストークンを入れる'; 
     // ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
     async function startApp() {
@@ -84,12 +84,27 @@
             // 方角がない場合（止まっている時など）は北(0)か前の値を維持
             if (!heading && heading !== 0) heading = 0;
 
-            // カメラを現在地へ移動
+            // ★★★ カメラ位置の計算（現在地の後ろ50m） ★★★
+            const distance = 50.0; // 後ろに下がる距離 (m)
+            const height = 25.0;   // カメラの高さ (m)
+
+            // 方角をラジアンに変換
+            const radHeading = Cesium.Math.toRadians(heading);
+            const EarthRadius = 6378137; // 地球の半径
+
+            // 現在地から逆方向に座標をずらす計算
+            const dLat = -distance * Math.cos(radHeading) / EarthRadius * (180 / Math.PI);
+            const dLon = -distance * Math.sin(radHeading) / (EarthRadius * Math.cos(Math.PI * lat / 180)) * (180 / Math.PI);
+
+            const cameraLat = lat + dLat;
+            const cameraLon = lon + dLon;
+
+            // カメラを「後ろの場所」へ移動し、「車の方向」を見る
             viewer.camera.setView({
-              destination: Cesium.Cartesian3.fromDegrees(lon, lat, 100), // 高さ100m
+              destination: Cesium.Cartesian3.fromDegrees(cameraLon, cameraLat, height),
               orientation: {
-                heading: Cesium.Math.toRadians(heading), // スマホの向いている方角
-                pitch: Cesium.Math.toRadians(-30),       // ちょっと見下ろす(-90で真下)
+                heading: radHeading,               // 車と同じ方向を見る
+                pitch: Cesium.Math.toRadians(-20), // 少し見下ろす(-90で真下)
                 roll: 0.0
               }
             });
@@ -104,7 +119,6 @@
               default: msg += error.message; break;
             }
             statusDiv.innerText = msg;
-            alert(msg);
           },
           {
             enableHighAccuracy: true, // 本気モード（高精度）
